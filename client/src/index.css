@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #0d1117;
+  --color-surface: #161b22;
+  --color-primary: #2f81f7;
+  --color-border: #30363d;
+}
+
+@layer base {
+  body {
+    @apply bg-background text-gray-200 antialiased m-0 p-0 font-sans;
+  }
+}
+
+/* Custom scrollbar for editors and workspace */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0d1117;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #30363d;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #484f58;
+}

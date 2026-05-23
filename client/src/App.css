@@ -1,0 +1,32 @@
+/* Removed default App.css styles */
+
+/* Yjs Collaboration Cursor Styles */
+.yRemoteSelection {
+  opacity: 0.3;
+}
+
+.yRemoteSelectionHead {
+  position: absolute;
+  border-left: 2px solid;
+  border-color: inherit;
+  height: 100%;
+}
+
+.yRemoteSelectionHead::after {
+  content: attr(data-name);
+  position: absolute;
+  top: -1.4em;
+  left: -2px;
+  padding: 1px 6px;
+  border-radius: 3px 3px 3px 0;
+  font-size: 10px;
+  font-family: sans-serif;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: #fff;
+  background-color: inherit;
+  opacity: 0.9;
+  pointer-events: none;
+  z-index: 10;
+}
