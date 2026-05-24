@@ -7,7 +7,5 @@ import HtmlPreview from './components/HtmlPreview.jsx'
 const path = window.location.pathname;
 
 createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    {path.startsWith('/preview') ? <HtmlPreview /> : <App />}
-  </StrictMode>,
+  path.startsWith('/preview') ? <HtmlPreview /> : <App />
 )

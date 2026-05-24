@@ -8,8 +8,10 @@ import { useWorkspaceStore } from '../store/workspaceStore';
 
 const CollaborativeEditor = ({ roomName = 'codep-default-room', user }) => {
   const editorRef = useRef(null);
+  const monacoRef = useRef(null);
   const [provider, setProvider] = useState(null);
-  const { files, activeFileId } = useWorkspaceStore();
+  const files = useWorkspaceStore((s) => s.files);
+  const activeFileId = useWorkspaceStore((s) => s.activeFileId);
   
   const activeFile = files.find(f => f.id === activeFileId);
   
@@ -29,6 +31,40 @@ const CollaborativeEditor = ({ roomName = 'codep-default-room', user }) => {
 
   function handleEditorDidMount(editor, monaco) {
     editorRef.current = editor;
+    monacoRef.current = monaco;
+
+    // Expose for debugging
+    window.__monacoEditor = editor;
+    window.__monacoInstance = monaco;
+    window.__workspaceStore = useWorkspaceStore;
+
+    // Apply current settings on mount
+    const currentSettings = useWorkspaceStore.getState().editorSettings;
+    editor.updateOptions({
+      fontSize: currentSettings.fontSize || 14,
+      wordWrap: currentSettings.wordWrap || 'on',
+      tabSize: currentSettings.tabSize || 2,
+    });
+    monaco.editor.setTheme(currentSettings.theme || 'vs-dark');
+
+    // Subscribe to store changes directly (bypasses React rendering entirely)
+    const unsubscribe = useWorkspaceStore.subscribe((state, prevState) => {
+      const s = state.editorSettings;
+      const ps = prevState.editorSettings;
+      if (s !== ps) {
+        console.log('[CollabEditor] Store changed! Old:', ps, 'New:', s);
+        editor.updateOptions({
+          fontSize: s.fontSize || 14,
+          wordWrap: s.wordWrap || 'on',
+          tabSize: s.tabSize || 2,
+        });
+        monaco.editor.setTheme(s.theme || 'vs-dark');
+        console.log('[CollabEditor] Applied theme:', s.theme, 'fontSize:', s.fontSize);
+      }
+    });
+
+    // Store unsubscribe for cleanup
+    window.__settingsUnsubscribe = unsubscribe;
 
     // Bind to window for ExecutionTerminal and AI integration
     window.getMonacoCode = () => editor.getValue();
@@ -56,6 +92,16 @@ const CollaborativeEditor = ({ roomName = 'codep-default-room', user }) => {
     setProvider(wsProvider);
 
     const type = ydoc.getText('monaco');
+
+    // Initialize content from workspace store if this is a fresh collaboration room
+    wsProvider.on('sync', (isSynced) => {
+      if (isSynced && type.toString() === '') {
+        const currentFile = useWorkspaceStore.getState().files.find(f => f.id === activeFileId);
+        if (currentFile && currentFile.content) {
+          type.insert(0, currentFile.content);
+        }
+      }
+    });
 
     // Sync back to workspaceStore so files array is updated (debounced to avoid performance issues)
     let syncTimeout;
@@ -123,6 +169,7 @@ const CollaborativeEditor = ({ roomName = 'codep-default-room', user }) => {
 
     // Clean up on unmount
     return () => {
+      unsubscribe();
       clearTimeout(syncTimeout);
       binding.destroy();
       wsProvider.destroy();
@@ -131,6 +178,10 @@ const CollaborativeEditor = ({ roomName = 'codep-default-room', user }) => {
       delete window.setMonacoCode;
       delete window.editorUndo;
       delete window.editorRedo;
+      delete window.__monacoEditor;
+      delete window.__monacoInstance;
+      delete window.__workspaceStore;
+      delete window.__settingsUnsubscribe;
       const styleEl = document.getElementById('yjs-cursor-styles');
       if (styleEl) styleEl.remove();
     };
@@ -154,6 +205,7 @@ const CollaborativeEditor = ({ roomName = 'codep-default-room', user }) => {
           minimap: { enabled: false },
           fontSize: 14,
           wordWrap: 'on',
+          tabSize: 2,
           scrollBeyondLastLine: false,
           smoothScrolling: true,
           cursorBlinking: 'smooth',

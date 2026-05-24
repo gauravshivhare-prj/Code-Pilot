@@ -9,6 +9,21 @@ export const useWorkspaceStore = create((set, get) => ({
   openTabs: [],
   provider: null,
   ydoc: null,
+  editorSettings: (() => {
+    const defaults = { theme: 'vs-dark', fontSize: 14, wordWrap: 'on', tabSize: 2 };
+    try {
+      const saved = JSON.parse(localStorage.getItem('editorSettings'));
+      return saved ? { ...defaults, ...saved } : defaults;
+    } catch {
+      return defaults;
+    }
+  })(),
+
+  updateEditorSettings: (newSettings) => set((state) => {
+    const updated = { ...state.editorSettings, ...newSettings };
+    localStorage.setItem('editorSettings', JSON.stringify(updated));
+    return { editorSettings: updated };
+  }),
 
   debouncedSaveToDB: (() => {
     let timeout;
@@ -41,6 +56,12 @@ export const useWorkspaceStore = create((set, get) => ({
       ydoc,
       { params: { token } }
     );
+
+    provider.on('connection-close', (event) => {
+      if (event && event.code === 4000) {
+        window.location.reload(); // Reload to show banned screen
+      }
+    });
 
     const yFiles = ydoc.getArray('files');
 
@@ -146,6 +167,26 @@ export const useWorkspaceStore = create((set, get) => ({
     if (!ydoc) return;
     const yFiles = ydoc.getArray('files');
     const newFiles = files.map(f => f.id === id ? { ...f, content: newContent } : f);
+    yFiles.delete(0, yFiles.length);
+    yFiles.insert(0, newFiles);
+  },
+
+  moveNode: (id, newParentId) => {
+    const { ydoc, files } = get();
+    if (!ydoc) return;
+
+    // Prevent moving a folder into itself or its own descendants
+    const getDescendants = (parentId) => {
+      const children = files.filter(f => f.parentId === parentId);
+      return children.reduce((acc, child) => [...acc, child.id, ...getDescendants(child.id)], []);
+    };
+    
+    if (id === newParentId || getDescendants(id).includes(newParentId)) {
+      return; // Invalid move
+    }
+
+    const yFiles = ydoc.getArray('files');
+    const newFiles = files.map(f => f.id === id ? { ...f, parentId: newParentId } : f);
     yFiles.delete(0, yFiles.length);
     yFiles.insert(0, newFiles);
   }

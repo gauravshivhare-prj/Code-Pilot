@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import { useWorkspaceStore } from '../store/workspaceStore';
 import { ChevronRight, ChevronDown, File, Folder, FolderPlus, FilePlus, Trash2, Edit2 } from 'lucide-react';
 
-const FileNode = ({ node, level, onToggle, openFolders, selectedFolderId, requireAuth }) => {
+const FileNode = ({ node, level, onToggle, openFolders, selectedFolderId, requireAuth, handleDrop }) => {
   const { activeFileId, openTab, deleteNode, renameNode } = useWorkspaceStore();
   const isFolder = node.type === 'folder';
   const isOpen = openFolders[node.id];
   const isActive = activeFileId === node.id;
   const isSelected = selectedFolderId === node.id;
+  const [isDragOver, setIsDragOver] = useState(false);
 
   const handleToggle = (e) => {
     e.stopPropagation();
@@ -31,9 +32,34 @@ const FileNode = ({ node, level, onToggle, openFolders, selectedFolderId, requir
 
   return (
     <div 
-      className={`flex items-center justify-between py-1 px-2 cursor-pointer group hover:bg-[#2a2d2e] 
+      draggable={true}
+      onDragStart={(e) => {
+        e.stopPropagation();
+        e.dataTransfer.setData('text/plain', node.id);
+      }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (isFolder && !isDragOver) setIsDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragOver(false);
+        const draggedId = e.dataTransfer.getData('text/plain');
+        if (draggedId) {
+          handleDrop(draggedId, node);
+        }
+      }}
+      className={`flex items-center justify-between py-1 px-2 cursor-pointer group hover:bg-[#2a2d2e] transition-colors
         ${isActive && !isFolder ? 'bg-[#37373d] text-white' : ''} 
-        ${isSelected && isFolder ? 'ring-1 ring-[#007fd4] bg-[#2a2d2e]' : 'text-[#cccccc]'}`}
+        ${isSelected && isFolder ? 'ring-1 ring-[#007fd4] bg-[#2a2d2e]' : 'text-[#cccccc]'}
+        ${isDragOver ? 'bg-[#37373d] ring-1 ring-green-500/50' : ''}`}
       style={{ paddingLeft: `${level * 12 + 12}px` }}
       onClick={handleToggle}
     >
@@ -84,7 +110,7 @@ const FileNode = ({ node, level, onToggle, openFolders, selectedFolderId, requir
   );
 };
 
-const FileTree = ({ parentId, level, openFolders, onToggle, selectedFolderId, requireAuth }) => {
+const FileTree = ({ parentId, level, openFolders, onToggle, selectedFolderId, requireAuth, handleDrop }) => {
   const { files } = useWorkspaceStore();
   const children = files.filter(f => f.parentId === parentId).sort((a, b) => {
     if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;
@@ -102,6 +128,7 @@ const FileTree = ({ parentId, level, openFolders, onToggle, selectedFolderId, re
             openFolders={openFolders} 
             selectedFolderId={selectedFolderId}
             requireAuth={requireAuth}
+            handleDrop={handleDrop}
           />
           {node.type === 'folder' && openFolders[node.id] && (
             <FileTree 
@@ -111,6 +138,7 @@ const FileTree = ({ parentId, level, openFolders, onToggle, selectedFolderId, re
               onToggle={onToggle} 
               selectedFolderId={selectedFolderId}
               requireAuth={requireAuth}
+              handleDrop={handleDrop}
             />
           )}
         </React.Fragment>
@@ -122,11 +150,33 @@ const FileTree = ({ parentId, level, openFolders, onToggle, selectedFolderId, re
 const FileExplorer = ({ requireAuth }) => {
   const [openFolders, setOpenFolders] = useState({});
   const [selectedFolderId, setSelectedFolderId] = useState(null);
-  const { createNode } = useWorkspaceStore();
+  const [isRootDragOver, setIsRootDragOver] = useState(false);
+  const { createNode, moveNode } = useWorkspaceStore();
 
   const handleToggle = (id, forceOpen = false) => {
     setOpenFolders(prev => ({ ...prev, [id]: forceOpen ? true : !prev[id] }));
     setSelectedFolderId(id);
+  };
+
+  const handleDropToNode = (draggedId, targetNode) => {
+    requireAuth(() => {
+      const targetParentId = targetNode.type === 'folder' ? targetNode.id : targetNode.parentId;
+      moveNode(draggedId, targetParentId);
+      if (targetNode.type === 'folder' && !openFolders[targetNode.id]) {
+        handleToggle(targetNode.id, true);
+      }
+    });
+  };
+
+  const handleRootDrop = (e) => {
+    e.preventDefault();
+    setIsRootDragOver(false);
+    const draggedId = e.dataTransfer.getData('text/plain');
+    if (draggedId) {
+      requireAuth(() => {
+        moveNode(draggedId, null);
+      });
+    }
   };
 
   const handleCreate = (type) => {
@@ -146,7 +196,11 @@ const FileExplorer = ({ requireAuth }) => {
       reader.onload = (ev) => {
         createNode(file.name, 'file', selectedFolderId, ev.target.result);
       };
-      reader.readAsText(file);
+      if (file.type.startsWith('image/')) {
+        reader.readAsDataURL(file);
+      } else {
+        reader.readAsText(file);
+      }
     });
     e.target.value = ''; // Reset input
   };
@@ -201,7 +255,13 @@ const FileExplorer = ({ requireAuth }) => {
           <button onClick={() => handleCreate('folder')} className="hover:text-white" title="New Folder"><FolderPlus size={14} /></button>
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto overflow-x-hidden pt-2" onClick={() => setSelectedFolderId(null)}>
+      <div 
+        className={`flex-1 overflow-y-auto overflow-x-hidden pt-2 transition-colors ${isRootDragOver ? 'bg-[#37373d]/50 ring-inset ring-2 ring-blue-500/30' : ''}`} 
+        onClick={() => setSelectedFolderId(null)}
+        onDragOver={(e) => { e.preventDefault(); setIsRootDragOver(true); }}
+        onDragLeave={(e) => { e.preventDefault(); setIsRootDragOver(false); }}
+        onDrop={handleRootDrop}
+      >
         <FileTree 
           parentId={null} 
           level={0} 
@@ -209,6 +269,7 @@ const FileExplorer = ({ requireAuth }) => {
           onToggle={handleToggle} 
           selectedFolderId={selectedFolderId}
           requireAuth={requireAuth}
+          handleDrop={handleDropToNode}
         />
       </div>
       <input type="file" id="global-file-upload" className="hidden" onChange={handleFileUpload} />
